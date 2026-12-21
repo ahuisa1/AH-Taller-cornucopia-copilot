@@ -1,0 +1,123 @@
+Imports System.Collections.Concurrent
+Imports System.Security.Cryptography
+Imports System.Text
+Imports Microsoft.Data.SqlClient
+
+''' <summary>
+''' Representa la información asociada a un código de autorización protegido mediante PKCE.
+''' </summary>
+Public Class RegistroPKCE
+    ''' <summary>
+    ''' Obtiene o establece el nombre del usuario autenticado.
+    ''' </summary>
+    Public Property Usuario As String
+
+    ''' <summary>
+    ''' Obtiene o establece el desafío PKCE asociado al código de autorización.
+    ''' </summary>
+    Public Property CodeChallenge As String
+End Class
+
+''' <summary>
+''' Proporciona las operaciones del flujo OIDC con protección PKCE.
+''' </summary>
+Public Module OIDC_Subsanado
+    Private ReadOnly connectionString As String = "Server=(localdb)\MSSQLLocalDB;Database=CornucopiaLabsDB;Integrated Security=True;TrustServerCertificate=True;"
+
+    ''' <summary>
+    ''' Almacena temporalmente los códigos de autorización y sus desafíos PKCE asociados.
+    ''' </summary>
+    Public CodigosProtegidos As New ConcurrentDictionary(Of String, RegistroPKCE)()
+
+    ''' <summary>
+    ''' Genera un secreto aleatorio que actúa como <c>code_verifier</c> del cliente.
+    ''' </summary>
+    ''' <returns>
+    ''' Un valor codificado en Base64 URL-safe con 32 bytes de entropía aleatoria.
+    ''' </returns>
+    Public Function GenerarCodeVerifier() As String
+        Dim bytes As Byte() = RandomNumberGenerator.GetBytes(32)
+        Return Base64UrlEncode(bytes)
+    End Function
+
+    ''' <summary>
+    ''' Calcula el <c>code_challenge</c> aplicando SHA-256 al <c>code_verifier</c>.
+    ''' </summary>
+    ''' <param name="codeVerifier">
+    ''' El secreto generado previamente por el cliente.
+    ''' </param>
+    ''' <returns>
+    ''' El hash SHA-256 codificado en Base64 URL-safe.
+    ''' </returns>
+    Public Function GenerarCodeChallenge(codeVerifier As String) As String
+        Dim bytesVerifier As Byte() = Encoding.ASCII.GetBytes(codeVerifier)
+        Dim hash As Byte() = SHA256.HashData(bytesVerifier)
+        Return Base64UrlEncode(hash)
+    End Function
+
+    ''' <summary>
+    ''' Valida al usuario y emite un código de autorización asociado al desafío PKCE.
+    ''' </summary>
+    ''' <param name="usuario">
+    ''' Identificador del usuario que solicita la autorización.
+    ''' </param>
+    ''' <param name="codeChallenge">
+    ''' Desafío PKCE calculado por el cliente.
+    ''' </param>
+    ''' <returns>
+    ''' El código de autorización emitido, o <see langword="Nothing"/> si el usuario no existe.
+    ''' </returns>
+    Public Function EmitirCodigoConPKCE(usuario As String, codeChallenge As String) As String
+        If Not OIDC_Vulnerable.ExisteUsuarioEnBD(usuario) Then Return Nothing
+
+        Dim code As String = "PKCE_CODE_" & Guid.NewGuid().ToString("N").Substring(0, 8)
+        CodigosProtegidos(code) = New RegistroPKCE With {
+            .Usuario = usuario,
+            .CodeChallenge = codeChallenge
+        }
+        Return code
+    End Function
+
+    ''' <summary>
+    ''' Valida el <c>code_verifier</c> recibido y canjea el código de autorización por un token.
+    ''' </summary>
+    ''' <param name="code">
+    ''' Código de autorización emitido previamente.
+    ''' </param>
+    ''' <param name="codeVerifierRecibido">
+    ''' <c>code_verifier</c> enviado por el cliente durante el canje.
+    ''' </param>
+    ''' <returns>
+    ''' Un identificador de token para el usuario asociado, o <see langword="Nothing"/> si
+    ''' el código no existe, el verificador está vacío o no coincide con el desafío original.
+    ''' </returns>
+    ''' <remarks>
+    ''' El código se elimina antes de validar el verificador para garantizar que solo pueda
+    ''' utilizarse una vez, incluso si el intento de canje no es válido.
+    ''' </remarks>
+    Public Function CanjearTokenConPKCE(code As String, codeVerifierRecibido As String) As String
+        Dim registro As RegistroPKCE = Nothing
+        If Not CodigosProtegidos.TryRemove(code, registro) Then Return Nothing
+        If String.IsNullOrEmpty(codeVerifierRecibido) Then Return Nothing
+
+        Dim challengeCalculado As String = GenerarCodeChallenge(codeVerifierRecibido)
+
+        If CryptographicOperations.FixedTimeEquals(
+            Encoding.ASCII.GetBytes(registro.CodeChallenge),
+            Encoding.ASCII.GetBytes(challengeCalculado)) Then
+            Return $"ID_TOKEN_JWT_PROTEGIDO_PARA_{registro.Usuario.ToUpper()}"
+        End If
+
+        Return Nothing ' Bloqueado: el verifier no corresponde al challenge original
+    End Function
+
+    ''' <summary>
+    ''' Codifica bytes usando Base64 URL-safe, eliminando el relleno y sustituyendo
+    ''' los caracteres no compatibles con URL.
+    ''' </summary>
+    ''' <param name="input">Bytes que se van a codificar.</param>
+    ''' <returns>Representación Base64 URL-safe de los bytes recibidos.</returns>
+    Private Function Base64UrlEncode(input As Byte()) As String
+        Return Convert.ToBase64String(input).TrimEnd("="c).Replace("+"c, "-"c).Replace("/"c, "_"c)
+    End Function
+End Module

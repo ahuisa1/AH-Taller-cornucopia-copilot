@@ -1,0 +1,49 @@
+' Plan:
+' 1. Crear el procedimiento almacenado dbo.VE5_BuscarAutoresInseguros.
+' 2. Configurar SqlCommand para ejecutar el procedimiento almacenado.
+' 3. Añadir el patrón de búsqueda mediante un parámetro tipado.
+' 4. Leer los resultados usando bloques Using para liberar los recursos.
+
+Public Function BuscarAutorInseguros() As List(Of String)
+    Dim autoresInseguros As New List(Of String)()
+
+    Using conn As New SqlConnection(connectionString)
+        Using cmd As New SqlCommand("dbo.VE5_BuscarAutoresInseguros", conn)
+            cmd.CommandType = System.Data.CommandType.StoredProcedure
+            cmd.Parameters.Add(
+                "@Patron",
+                System.Data.SqlDbType.NVarChar,
+                100
+            ).Value = "%inseguro%"
+
+            conn.Open()
+
+            Using reader As SqlDataReader = cmd.ExecuteReader()
+                While reader.Read()
+                    If Not reader.IsDBNull(0) Then
+                        autoresInseguros.Add(reader.GetString(0))
+                    End If
+                End While
+            End Using
+        End Using
+    End Using
+
+    Return autoresInseguros
+End Function
+
+' Script T-SQL requerido en CornucopiaLabsDB:
+'
+' USE [CornucopiaLabsDB];
+' GO
+'
+' CREATE OR ALTER PROCEDURE [dbo].[VE5_BuscarAutoresInseguros]
+'     @Patron NVARCHAR(100)
+' AS
+' BEGIN
+'     SET NOCOUNT ON;
+'
+'     SELECT [Autor]
+'     FROM [dbo].[VE5_Comentarios]
+'     WHERE [Autor] LIKE @Patron;
+' END;
+' GO
