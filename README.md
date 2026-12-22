@@ -186,7 +186,7 @@ sequenceDiagram
     Interfaz->>Interfaz: RenderizarHtml()
     Interfaz-->>Usuario: 200 OK<br/>Formulario HTML
 
-    Usuario->>Interfaz: POST /buscar-autor<br/>idComentario'; DROP TABLE autores;
+    Usuario->>Interfaz: POST /buscar-autor<br/>idComentario'; 
     Interfaz->>Validacion: BuscarAutorSeguro(idTexto)
     Validacion->>Validacion: Integer.TryParse(idTexto, id)
 
