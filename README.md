@@ -115,52 +115,53 @@ sequenceDiagram
     autonumber
 
     actor Usuario
-    participant Interfaz as Interfaz Web<br/>BuscarAutorPage
+    participant Web as Interfaz Web<br/>BuscarAutorPage
     participant Validacion as Validación<br/>Integer.TryParse
     participant OIDC as OIDC_Vulnerable
     participant SQL as SQL Server<br/>CornucopiaLabsDB
     participant SP as dbo.VE5_BuscarAutorPorId
 
-    Usuario->>Interfaz: GET /
-    Interfaz->>Interfaz: RenderizarHtml()
-    Interfaz-->>Usuario: 200 OK<br/>Formulario HTML
+    Usuario->>Web: GET /
+    Web->>Web: RenderizarHtml()
+    Web-->>Usuario: 200 OK<br/>Formulario de búsqueda
 
-    Usuario->>Interfaz: POST /buscar-autor<br/>idComentario
-    Interfaz->>Validacion: BuscarAutorSeguro(idTexto)
+    Usuario->>Web: POST /buscar-autor<br/>idComentario
+    Web->>Validacion: BuscarAutorSeguro(idTexto)
     Validacion->>Validacion: Integer.TryParse(idTexto, id)
 
-    alt Identificador inválido o menor que 1
-        Validacion-->>Interfaz: Nothing
-        Interfaz->>Interfaz: RenderizarHtml(alert-warning, idTexto)
-        Interfaz-->>Usuario: 200 OK<br/>Mensaje de entrada inválida
-    else Identificador válido
+    alt Entrada no numérica o id menor que 1
+        Validacion-->>Web: Nothing
+        Web->>Web: RenderizarHtml(<br/>"ID no válido", "alert-warning", idTexto)
+        Web-->>Usuario: 200 OK<br/>Mensaje de validación
+    else ID válido
         Validacion->>OIDC: BuscarAutorInseguro2(id.ToString())
-        OIDC->>SQL: Abrir conexión con Using
-        OIDC->>SQL: Ejecutar CommandType.StoredProcedure
-        OIDC->>SP: @Id INT tipado
+        OIDC->>SQL: Abrir conexión mediante Using
+        OIDC->>SQL: CommandType.StoredProcedure
+        SQL->>SP: Ejecutar @Id como SqlDbType.Int
         SP->>SQL: Consultar dbo.VE5_Comentarios
         SQL-->>SP: Autor o resultado vacío
         SP-->>OIDC: SqlDataReader
-        OIDC->>OIDC: Leer resultado y cerrar recursos
+        OIDC->>OIDC: Leer el resultado y liberar recursos
 
         alt Autor encontrado
             OIDC-->>Validacion: Nombre del autor
-            Validacion-->>Interfaz: Nombre del autor
-            Interfaz->>Interfaz: HtmlEncode(autor)
-            Interfaz->>Interfaz: RenderizarHtml(alert-success, idTexto)
-            Interfaz-->>Usuario: 200 OK<br/>Autor encontrado
+            Validacion-->>Web: Nombre del autor
+            Web->>Web: HtmlEncode(autor)
+            Web->>Web: RenderizarHtml(<br/>"Autor encontrado", "alert-success", idTexto)
+            Web-->>Usuario: 200 OK<br/>Autor encontrado
         else Autor no encontrado
             OIDC-->>Validacion: Nothing
-            Validacion-->>Interfaz: Nothing
-            Interfaz->>Interfaz: RenderizarHtml(alert-warning, idTexto)
-            Interfaz-->>Usuario: 200 OK<br/>Registro no encontrado
+            Validacion-->>Web: Nothing
+            Web->>Web: RenderizarHtml(<br/>"No se encontró el autor", "alert-warning", idTexto)
+            Web-->>Usuario: 200 OK<br/>Registro no encontrado
         end
 
-        alt Error de SQL controlado
+        opt Excepción de SQL o error controlado
             OIDC-->>Validacion: Nothing
-            Validacion-->>Interfaz: Nothing
-            Interfaz->>Interfaz: RenderizarHtml(alert-warning, idTexto)
-            Interfaz-->>Usuario: 200 OK<br/>Respuesta genérica
+            Validacion-->>Web: Nothing
+            Web->>Web: Ocultar detalles técnicos
+            Web->>Web: RenderizarHtml(<br/>"No se pudo completar la consulta", "alert-warning", idTexto)
+            Web-->>Usuario: 200 OK<br/>Respuesta genérica
         end
     end
 ```
