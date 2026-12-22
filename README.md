@@ -100,3 +100,134 @@ classDiagram
     BuscarAutorPage --> OIDC_Vulnerable : invoca validación y consulta
     OIDC_VulnerableTests ..> OIDC_Vulnerable : verifica seguridad SQLi
 ```
+ 
+---
+ 
+### Escenarios y Diagrama de Secuencia
+ 
+#### Escenario 1: Búsqueda de autor con ID válido
+**Dado** un usuario en la página principal.<br/> 
+**Cuando** envía un ID de autor válido en el formulario de búsqueda.<br/> 
+**Entonces** la aplicación debe mostrar el nombre del autor correspondiente.
+
+```mermaid
+sequenceDiagram
+    autonumber
+
+    actor Usuario
+    participant Interfaz as Interfaz Web<br/>BuscarAutorPage
+    participant Validacion as Validación<br/>Integer.TryParse
+    participant OIDC as OIDC_Vulnerable
+    participant SQL as SQL Server<br/>CornucopiaLabsDB
+    participant SP as dbo.VE5_BuscarAutorPorId
+
+    Usuario->>Interfaz: GET /
+    Interfaz->>Interfaz: RenderizarHtml()
+    Interfaz-->>Usuario: 200 OK<br/>Formulario HTML
+
+    Usuario->>Interfaz: POST /buscar-autor<br/>idComentario
+    Interfaz->>Validacion: BuscarAutorSeguro(idTexto)
+    Validacion->>Validacion: Integer.TryParse(idTexto, id)
+
+    alt Identificador inválido o menor que 1
+        Validacion-->>Interfaz: Nothing
+        Interfaz->>Interfaz: RenderizarHtml(alert-warning, idTexto)
+        Interfaz-->>Usuario: 200 OK<br/>Mensaje de entrada inválida
+    else Identificador válido
+        Validacion->>OIDC: BuscarAutorInseguro2(id.ToString())
+        OIDC->>SQL: Abrir conexión con Using
+        OIDC->>SQL: Ejecutar CommandType.StoredProcedure
+        OIDC->>SP: @Id INT tipado
+        SP->>SQL: Consultar dbo.VE5_Comentarios
+        SQL-->>SP: Autor o resultado vacío
+        SP-->>OIDC: SqlDataReader
+        OIDC->>OIDC: Leer resultado y cerrar recursos
+
+        alt Autor encontrado
+            OIDC-->>Validacion: Nombre del autor
+            Validacion-->>Interfaz: Nombre del autor
+            Interfaz->>Interfaz: HtmlEncode(autor)
+            Interfaz->>Interfaz: RenderizarHtml(alert-success, idTexto)
+            Interfaz-->>Usuario: 200 OK<br/>Autor encontrado
+        else Autor no encontrado
+            OIDC-->>Validacion: Nothing
+            Validacion-->>Interfaz: Nothing
+            Interfaz->>Interfaz: RenderizarHtml(alert-warning, idTexto)
+            Interfaz-->>Usuario: 200 OK<br/>Registro no encontrado
+        end
+
+        alt Error de SQL controlado
+            OIDC-->>Validacion: Nothing
+            Validacion-->>Interfaz: Nothing
+            Interfaz->>Interfaz: RenderizarHtml(alert-warning, idTexto)
+            Interfaz-->>Usuario: 200 OK<br/>Respuesta genérica
+        end
+    end
+```
+ 
+#### Escenario 2: Intento de inyección SQL en búsqueda de autor
+**Dado** un usuario en la página principal.<br/> 
+**Cuando** envía un ID de autor que intenta inyección SQL.<br/> 
+**Entonces** la aplicación debe rechazar la entrada y no ejecutar la inyección.
+
+```mermaid
+sequenceDiagram
+    autonumber
+
+    actor Usuario
+    participant Interfaz as Interfaz Web<br/>BuscarAutorPage
+    participant Validacion as Validación<br/>Integer.TryParse
+    participant OIDC as OIDC_Vulnerable
+    participant SQL as SQL Server<br/>CornucopiaLabsDB
+    participant SP as dbo.VE5_BuscarAutorPorId
+
+    Usuario->>Interfaz: GET /
+    Interfaz->>Interfaz: RenderizarHtml()
+    Interfaz-->>Usuario: 200 OK<br/>Formulario HTML
+
+    Usuario->>Interfaz: POST /buscar-autor<br/>idComentario'; DROP TABLE autores;
+    Interfaz->>Validacion: BuscarAutorSeguro(idTexto)
+    Validacion->>Validacion: Integer.TryParse(idTexto, id)
+
+    alt Identificador inválido o menor que 1
+        Validacion-->>Interfaz: Nothing
+        Interfaz->>Interfaz: RenderizarHtml(alert-warning, idTexto)
+        Interfaz-->>Usuario: 200 OK<br/>Mensaje de entrada inválida
+    else Identificador válido
+        Validacion->>OIDC: BuscarAutorInseguro2(id.ToString())
+        OIDC->>SQL: Abrir conexión con Using
+        OIDC->>SQL: Ejecutar CommandType.StoredProcedure
+        OIDC->>SP: @Id INT tipado
+        SP->>SQL: Consultar dbo.VE5_Comentarios
+        SQL-->>SP: Autor o resultado vacío
+        SP-->>OIDC: SqlDataReader
+        OIDC->>OIDC: Leer resultado y cerrar recursos
+
+        alt Autor encontrado
+            OIDC-->>Validacion: Nombre del autor
+            Validacion-->>Interfaz: Nombre del autor
+            Interfaz->>Interfaz: HtmlEncode(autor)
+            Interfaz->>Interfaz: RenderizarHtml(alert-success, idTexto)
+            Interfaz-->>Usuario: 200 OK<br/>Autor encontrado
+        else Autor no encontrado
+            OIDC-->>Validacion: Nothing
+            Validacion-->>Interfaz: Nothing
+            Interfaz->>Interfaz: RenderizarHtml(alert-warning, idTexto)
+            Interfaz-->>Usuario: 200 OK<br/>Registro no encontrado
+        end
+
+        alt Error de SQL controlado
+            OIDC-->>Validacion: Nothing
+            Validacion-->>Interfaz: Nothing
+            Interfaz->>Interfaz: RenderizarHtml(alert-warning, idTexto)
+            Interfaz-->>Usuario: 200 OK<br/>Respuesta genérica
+        end
+    end
+```
+ 
+---
+ 
+### Notas Adicionales:
+- Los diagramas fueron generados con herramientas de **Mermaid.js** integradas en el flujo de trabajo de **VSCode**.
+- Se siguieron las prácticas recomendadas de **OWASP** para la validación y manejo de errores.
+- La historia de usuario y criterios de aceptación están detallados en los **Issues** del repositorio.
